@@ -6,25 +6,51 @@ import 'package:bett_box/models/models.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-import 'constant.dart';
 import 'path.dart';
-import 'request.dart';
 import 'route_icon.dart';
 import 'string.dart';
 
 const managedScriptId = 'managed';
 const managedAnchorGroup = 'AdBlock';
+const managedDefaultGroup = '默认代理';
+const managedManualGroup = '手动选择';
+const managedDirectGroup = '直连';
+const managedRateGroupOption = '生成高低倍率组';
+const managedFilterLowRateOption = '过滤低倍率节点';
+const managedFilterHighRateOption = '过滤高倍率节点';
+const managedLowRateGroup = '低倍率节点';
+const managedHighRateGroup = '高倍率节点';
+const managedOtherRegionGroup = '其他节点';
+const managedOtherRegionIcon = 'common/WorldMap.svg';
+const managedRateGroupIcons = {
+  managedLowRateGroup: 'common/Available.svg',
+  managedHighRateGroup: 'common/Airport.svg',
+};
+const managedBuiltinRuleSets = <String, List<String>>{
+  'AI': ['geosite:category-ai-!cn', 'geoip:openai'],
+  'YouTube': ['geosite:youtube'],
+  'FCM': ['geosite:googlefcm'],
+  'Google': ['geosite:google', 'geoip:google'],
+  'Telegram': ['geosite:telegram', 'geoip:telegram'],
+  'GitHub': ['geosite:github'],
+  'Microsoft': ['geosite:microsoft', 'geoip:microsoft'],
+  'Apple': ['geosite:apple', 'geoip:apple'],
+  'Steam': ['geosite:steam', 'geoip:steam'],
+  'TikTok': ['geosite:tiktok', 'geoip:tiktok'],
+  'Twitter': ['geosite:twitter', 'geoip:twitter'],
+  'Meta': ['geosite:meta', 'geoip:facebook'],
+  'Netflix': ['geosite:netflix', 'geoip:netflix'],
+  'PikPak': ['geosite:pikpak'],
+  'Spotify': ['geosite:spotify', 'geoip:spotify'],
+  'Crypto': ['geosite:category-cryptocurrency'],
+  'AdBlock': ['geosite:category-ads'],
+};
 const _managedScriptAsset = 'assets/scripts/managed.js';
 const _routeCatalogAsset = 'assets/scripts/routing.json';
-const _managedScriptUrl =
-    'https://raw.githubusercontent.com/$repository/main/$_managedScriptAsset';
-const _routeCatalogUrl =
-    'https://raw.githubusercontent.com/$repository/main/$_routeCatalogAsset';
 const _routeIconBaseUrl =
     'https://cdn.jsdelivr.net/gh/appshubcc/Qure_Style_SVG@main/icon/svg/';
 const _routeIconCommonDir = 'common/';
 const _routeIconAssetDir = 'assets/route_svg/';
-final _versionPattern = RegExp(r'^//\s*@version\s+(\d+)\s*$', multiLine: true);
 final _catalogSetPattern = RegExp(r'^(geosite|geoip):(.+)$');
 Set<String> _bundledRouteIcons = const {};
 Future<void>? _bundledRouteIconsLoad;
@@ -132,24 +158,44 @@ List<String> managedRegions(
     if (enabled?.contains(region.name) ?? true) region.name,
 ];
 
+List<String> managedRateGroups(Map<String, bool> options) {
+  if (options[managedRateGroupOption] != true) return const [];
+  return [
+    if (options[managedFilterLowRateOption] != true) managedLowRateGroup,
+    if (options[managedFilterHighRateOption] != true) managedHighRateGroup,
+  ];
+}
+
 List<String> orderManagedGroups({
   required List<String> presets,
   required List<String> customs,
   required List<String> saved,
   List<String> regions = const [],
+  List<String> tail = const [],
 }) {
   final groups = [...presets];
   final anchor = groups.indexOf(managedAnchorGroup);
   groups.insertAll(anchor < 0 ? groups.length : anchor, customs);
   groups.addAll(regions);
+  final bodyCount = groups.length;
+  groups.addAll(tail);
   if (saved.isEmpty) return groups;
   final rank = {for (final (index, name) in saved.indexed) name: index};
+  final tailKey = saved.length.toDouble();
   var last = -1.0;
   final keyed = <({String name, int index, double key})>[];
   for (final (index, name) in groups.indexed) {
     final order = rank[name];
-    if (order != null) last = order.toDouble();
-    keyed.add((name: name, index: index, key: order?.toDouble() ?? last + 0.5));
+    if (index < bodyCount) {
+      if (order != null) last = order.toDouble();
+      keyed.add((
+        name: name,
+        index: index,
+        key: order?.toDouble() ?? last + 0.5,
+      ));
+    } else {
+      keyed.add((name: name, index: index, key: order?.toDouble() ?? tailKey));
+    }
   }
   keyed.sort(
     (a, b) => a.key != b.key ? a.key.compareTo(b.key) : a.index - b.index,
@@ -230,6 +276,8 @@ class RouteCatalogIndex {
   final RouteCatalog catalog;
   final Map<String, RouteRuleSet> sets;
   final Map<String, String> icons;
+  final Map<String, int> _setIndices;
+  final Map<int, Set<int>> _ancestorsCache = {};
   final Set<String> _names;
   final Map<String, String> _aliases;
   final List<String> _sortedAliasKeys;
@@ -238,6 +286,9 @@ class RouteCatalogIndex {
   RouteCatalogIndex(this.catalog)
     : sets = {for (final set in catalog.sets) set.key: set},
       icons = routeIconIndex(catalog.icons),
+      _setIndices = {
+        for (final (index, set) in catalog.sets.indexed) set.key: index,
+      },
       _names = catalog.icons.toSet(),
       _aliases = _buildAliases(catalog, catalog.icons.toSet()),
       _sortedAliasKeys = _buildSortedAliasKeys(
@@ -248,6 +299,72 @@ class RouteCatalogIndex {
           if (service.icon case final icon? when icon.isNotEmpty)
             for (final key in service.sets) key: icon,
       };
+
+  Set<int> _ancestors(int index) {
+    final cached = _ancestorsCache[index];
+    if (cached != null) return cached;
+    final result = <int>{};
+    for (final parent in catalog.sets[index].parents) {
+      if (parent >= 0 && parent < catalog.sets.length && result.add(parent)) {
+        result.addAll(_ancestors(parent));
+      }
+    }
+    return _ancestorsCache[index] = result;
+  }
+
+  bool _setBefore(int aIndex, int bIndex) {
+    if (aIndex == bIndex) return false;
+    final a = catalog.sets[aIndex];
+    final b = catalog.sets[bIndex];
+    if (a.type != b.type) return false;
+    if (a.type == 'geoip') {
+      return a.tag.length > 2 && b.tag.length == 2;
+    }
+    if (!a.broad && b.broad) return true;
+    if (_ancestors(aIndex).contains(bIndex)) return true;
+    for (final mid in a.under) {
+      if (mid == bIndex || _ancestors(mid).contains(bIndex)) return true;
+    }
+    return false;
+  }
+
+  List<List<String>> ruleDependencies(
+    Map<String, List<String>> groupSets, {
+    Set<String> builtinNames = const {},
+  }) {
+    final entries = [
+      for (final MapEntry(:key, :value) in groupSets.entries)
+        if ([for (final setKey in value) ?_setIndices[setKey]]
+            case final indices when indices.isNotEmpty)
+          (name: key, sets: indices),
+    ];
+    final deps = <List<String>>[];
+    for (var i = 0; i < entries.length; i++) {
+      final a = entries[i];
+      for (var j = i + 1; j < entries.length; j++) {
+        final b = entries[j];
+        if (builtinNames.contains(a.name) && builtinNames.contains(b.name)) {
+          continue;
+        }
+        var aBeforeB = false;
+        var bBeforeA = false;
+        for (final ai in a.sets) {
+          for (final bi in b.sets) {
+            if (!aBeforeB && _setBefore(ai, bi)) aBeforeB = true;
+            if (!bBeforeA && _setBefore(bi, ai)) bBeforeA = true;
+            if (aBeforeB && bBeforeA) break;
+          }
+          if (aBeforeB && bBeforeA) break;
+        }
+        if (aBeforeB && !bBeforeA) {
+          deps.add([a.name, b.name]);
+        } else if (bBeforeA && !aBeforeB) {
+          deps.add([b.name, a.name]);
+        }
+      }
+    }
+    return deps;
+  }
 
   static Map<String, String> _buildAliases(
     RouteCatalog catalog,
@@ -346,38 +463,41 @@ class ManagedScript {
     return File(p.join(p.dirname(script), '$managedScriptId.routing.json'));
   }
 
-  static Future<String> _readCatalog(ManagedProps props) async {
-    if (syncedVersion(props) != null) {
-      final file = await _catalogFile();
-      if (await file.exists()) return file.readAsString();
-    }
-    return rootBundle.loadString(_routeCatalogAsset, cache: false);
-  }
-
   static Future<RouteCatalogIndex> _parseCatalog(String text) => Isolate.run(
     () => RouteCatalogIndex(
       RouteCatalog.fromJson(jsonDecode(text) as Map<String, Object?>),
     ),
   );
 
-  static Future<RouteCatalogIndex> catalog(ManagedProps props) async {
+  static Future<RouteCatalogIndex> catalog() async {
     final (index, _) = await (
-      _readCatalog(props).then(_parseCatalog),
+      rootBundle
+          .loadString(_routeCatalogAsset, cache: false)
+          .then(_parseCatalog),
       loadBundledRouteIcons(),
     ).wait;
     return index;
   }
 
-  static Future<List<Map<String, Object?>>> _routes(ManagedProps props) async {
+  static Future<({List<Map<String, Object?>> routes, List<List<String>> deps})>
+  _routesAndDeps(ManagedProps props) async {
     final enabled = [
       for (final route in props.routes)
         if (route.enabled && route.sets.isNotEmpty) route,
     ];
-    if (enabled.isEmpty) return const [];
-    final index = enabled.any((route) => route.icon?.isHttpUrl != true)
-        ? await catalog(props)
-        : null;
-    return [
+    if (enabled.isEmpty) {
+      return (
+        routes: const <Map<String, Object?>>[],
+        deps: const <List<String>>[],
+      );
+    }
+    final needCatalog = enabled.any(
+      (route) =>
+          route.icon?.isHttpUrl != true ||
+          route.sets.any(_catalogSetPattern.hasMatch),
+    );
+    final index = needCatalog ? await catalog() : null;
+    final routes = [
       for (final route in enabled)
         {
           'name': route.name,
@@ -397,49 +517,40 @@ class ManagedScript {
           ],
         },
     ];
+    final deps = index == null
+        ? const <List<String>>[]
+        : index.ruleDependencies({
+            for (final MapEntry(:key, :value) in managedBuiltinRuleSets.entries)
+              if (props.options[key] != false && !props.removed.contains(key))
+                key: value,
+            for (final route in enabled)
+              if (!managedBuiltinRuleSets.containsKey(route.name))
+                route.name: route.sets,
+          }, builtinNames: managedBuiltinRuleSets.keys.toSet());
+    return (routes: routes, deps: deps);
   }
 
   static const _customVersionPrefix = 'custom:';
 
-  static String _bundledVersion = '';
+  static String _bundledDigest = '';
 
-  static String get bundledVersion => _bundledVersion;
-
-  static String? parseVersion(String content) =>
-      _versionPattern.firstMatch(content)?.group(1);
+  static String get bundledDigest => _bundledDigest;
 
   static Future<String> readBundled() =>
       rootBundle.loadString(_managedScriptAsset);
 
-  static Future<void> loadBundledVersion() async {
-    final content = await readBundled();
-    _bundledVersion = parseVersion(content) ?? '';
-  }
-
-  static int compareVersions(String a, String b) {
-    final numA = BigInt.tryParse(a);
-    final numB = BigInt.tryParse(b);
-    if (numA != null && numB != null) {
-      return numA.compareTo(numB);
-    }
-    return a.compareTo(b);
+  static Future<void> loadBundledDigest() async {
+    _bundledDigest = (await readBundled()).toMd5();
   }
 
   static bool isCustom(ManagedProps props) =>
       props.syncedVersion?.startsWith(_customVersionPrefix) ?? false;
 
-  static String? syncedVersion(ManagedProps props) {
-    final version = props.syncedVersion;
-    if (version == null) return null;
-    if (version.startsWith(_customVersionPrefix)) return version;
-    if (compareVersions(version, bundledVersion) < 0) {
-      return null;
-    }
-    return version;
-  }
+  static String? syncedVersion(ManagedProps props) =>
+      isCustom(props) ? props.syncedVersion : null;
 
   static String version(ManagedProps props) =>
-      syncedVersion(props) ?? bundledVersion;
+      syncedVersion(props) ?? _bundledDigest;
 
   static Future<String> read(ManagedProps props) async {
     if (syncedVersion(props) != null) {
@@ -449,31 +560,59 @@ class ManagedScript {
     return readBundled();
   }
 
+  static Script? cachedOptionsScript(ManagedProps props) {
+    if (isCustom(props) || _bundledDigest.isEmpty) return null;
+    return Script(
+      id: managedScriptId,
+      label: managedScriptId,
+      customOptions: props.options,
+      digest: _bundledDigest,
+    );
+  }
+
+  static Future<Script> optionsScript(ManagedProps props) async {
+    if (!isCustom(props)) {
+      final content = await readBundled();
+      if (_bundledDigest.isEmpty) _bundledDigest = content.toMd5();
+      return Script(
+        id: managedScriptId,
+        label: managedScriptId,
+        content: content,
+        customOptions: props.options,
+        digest: _bundledDigest,
+      );
+    }
+    final content = await read(props);
+    return Script(
+      id: managedScriptId,
+      label: managedScriptId,
+      content: content,
+      customOptions: props.options,
+      digest: content.toMd5(),
+    );
+  }
+
   static Future<Script> script(
     ManagedProps props, {
     String? raw,
     bool bundled = false,
+    List<String> nodeNames = const [],
   }) async {
     final source = raw ?? (bundled ? await readBundled() : await read(props));
-    final routes = await _routes(props);
+    final (:routes, :deps) = await _routesAndDeps(props);
     final prelude = [
       if (routes.isNotEmpty) 'const bettboxRoutes = ${jsonEncode(routes)};',
+      if (deps.isNotEmpty) 'const bettboxRuleDeps = ${jsonEncode(deps)};',
       if (props.regions case final regions?)
         'const bettboxRegions = ${jsonEncode(regions)};',
       if (props.customRegions.isNotEmpty)
         'const bettboxCustomRegions = ${jsonEncode([
-          for (final cr in props.customRegions)
-            {
-              'name': cr.name,
-              'regex': cr.regex,
-              'icon': ?routeIconUrl(
-                defaultRouteAliases[cr.name.trim().toLowerCase()] ??
-                    defaultRouteAliases[cr.name.trim()],
-              ),
-            },
+          for (final cr in props.customRegions) {'name': cr.name, 'regex': cr.regex, 'icon': ?routeIconUrl(defaultRouteAliases[cr.name.trim().toLowerCase()] ?? defaultRouteAliases[cr.name.trim()])},
         ])};',
       if (props.order.isNotEmpty)
         'const bettboxOrder = ${jsonEncode(props.order)};',
+      if (nodeNames.isNotEmpty)
+        'const bettboxNodeNames = ${jsonEncode(nodeNames)};',
     ];
     final content = prelude.isEmpty ? source : '${prelude.join('\n')}\n$source';
     return Script(
@@ -504,57 +643,6 @@ class ManagedScript {
     await temp.parent.create(recursive: true);
     await temp.writeAsString(content, flush: true);
     await temp.rename(file.path);
-  }
-
-  static Future<String> _fetchCatalog() async {
-    final res = await request.getTextResponseForUrl(
-      mirrorUrl(_routeCatalogUrl),
-    );
-    final content = res.data;
-    if (content is! String) {
-      throw 'Invalid route catalog';
-    }
-    final index = await _parseCatalog(content);
-    if (index.catalog.sets.isEmpty) {
-      throw 'Invalid route catalog';
-    }
-    return content;
-  }
-
-  static Future<({bool updated, String? syncedVersion})> sync(
-    ManagedProps props,
-  ) async {
-    final (res, catalog) = await (
-      request.getTextResponseForUrl(mirrorUrl(_managedScriptUrl)),
-      _fetchCatalog(),
-    ).wait;
-    final content = res.data;
-    final next = content is String ? parseVersion(content) : null;
-    if (content is! String ||
-        next == null ||
-        !content.contains('function main')) {
-      throw 'Invalid script';
-    }
-    final scriptChanged = content != await read(props);
-    final catalogChanged = catalog != await _readCatalog(props);
-    if (!scriptChanged && !catalogChanged && !isCustom(props)) {
-      return (updated: false, syncedVersion: syncedVersion(props));
-    }
-    final (bundledScript, bundledCatalog) = await (
-      readBundled(),
-      rootBundle.loadString(_routeCatalogAsset, cache: false),
-    ).wait;
-    if (content == bundledScript && catalog == bundledCatalog) {
-      await restore();
-      return (updated: true, syncedVersion: null);
-    }
-    if (scriptChanged) {
-      await _write(File(await appPath.getScriptPath(managedScriptId)), content);
-    }
-    if (catalogChanged) {
-      await _write(await _catalogFile(), catalog);
-    }
-    return (updated: true, syncedVersion: next);
   }
 
   static Future<void> restore() async {
