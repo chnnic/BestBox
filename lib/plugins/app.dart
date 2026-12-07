@@ -10,6 +10,7 @@ class App {
   static App? _instance;
   late MethodChannel methodChannel;
   Function()? onExit;
+  void Function()? onInstallFailed;
   void Function(String action)? onHomeWidgetAction;
   void Function(bool active)? onHomeWidgetsChanged;
 
@@ -19,6 +20,8 @@ class App {
       switch (call.method) {
         case 'exit':
           await onExit?.call();
+        case 'installFailed':
+          onInstallFailed?.call();
         case 'homeWidgetAction':
           onHomeWidgetAction?.call(call.arguments as String);
         case 'homeWidgetsChanged':
@@ -78,8 +81,23 @@ class App {
     await methodChannel.invokeMethod<void>('requestPackageListPermission');
   }
 
+  Future<bool> requestLocalNetworkPermission() async {
+    final result = await methodChannel.invokeMethod<bool>(
+      'requestLocalNetworkPermission',
+    );
+    return result ?? true;
+  }
+
   Future<void> openAppSettings() async {
     await methodChannel.invokeMethod<void>('openAppSettings');
+  }
+
+  Future<bool> openAppDetails(String packageName) async {
+    return await methodChannel.invokeMethod<bool>(
+          'openAppDetails',
+          packageName,
+        ) ??
+        false;
   }
 
   Future<bool> openFcmDiagnostics() async {
@@ -100,6 +118,16 @@ class App {
     bool forceRefresh = false,
   }) async {
     return await methodChannel.invokeMethod<Uint8List>('getPackageIcon', {
+      'packageName': packageName,
+      'forceRefresh': forceRefresh,
+    });
+  }
+
+  Future<String?> getPackageIconPath(
+    String packageName, {
+    bool forceRefresh = false,
+  }) async {
+    return await methodChannel.invokeMethod<String>('getPackageIconPath', {
       'packageName': packageName,
       'forceRefresh': forceRefresh,
     });
@@ -131,22 +159,17 @@ class App {
     return result ?? 0;
   }
 
+  bool? ignoringBatteryOptimizations;
+
   Future<bool> isIgnoringBatteryOptimizations() async {
     final result = await methodChannel.invokeMethod<bool>(
       'isIgnoringBatteryOptimizations',
     );
-    return result ?? false;
+    return ignoringBatteryOptimizations = result ?? false;
   }
 
   Future<void> requestIgnoreBatteryOptimizations() async {
     await methodChannel.invokeMethod<void>('requestIgnoreBatteryOptimizations');
-  }
-
-  Future<bool> setLauncherIcon(bool useDarkIcon) async {
-    final result = await methodChannel.invokeMethod<bool>('setLauncherIcon', {
-      'useDarkIcon': useDarkIcon,
-    });
-    return result ?? false;
   }
 
   Future<void> updateHomeWidget(String data) async {
@@ -161,9 +184,17 @@ class App {
     return await methodChannel.invokeMethod<String>('consumeHomeWidgetAction');
   }
 
+  Future<bool> installApk(String path) async {
+    return await methodChannel.invokeMethod<bool>('installApk', path) ?? false;
+  }
+
   Future<bool> isAndroidTV() async {
     final result = await methodChannel.invokeMethod<bool>('isAndroidTV');
     return result ?? false;
+  }
+
+  Future<String?> getAndroidId() async {
+    return await methodChannel.invokeMethod<String>('getAndroidId');
   }
 }
 
