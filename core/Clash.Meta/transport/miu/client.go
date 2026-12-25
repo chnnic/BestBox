@@ -19,9 +19,8 @@ const (
 	defaultLaneIdle = 30 * time.Second
 	warmLaneIdle    = 120 * time.Second
 	// warmLanes: keep this many of the most recently returned lanes warm across page gaps. Raised from 4
-	// to 8 after the pool-tuning study (miu-wirelab/reports/2026-11-18-pool-tuning.md): a burst that starts
-	// with a non-empty pool pre-dials fewer speculative lanes, roughly halving outer handshakes on light /
-	// bursty browsing, for a few more idle sockets held <=120s.
+	// to 8 after a pool-tuning study: a burst that starts with a non-empty pool pre-dials fewer speculative
+	// lanes, roughly halving outer handshakes on light / bursty browsing, for a few more idle sockets held <=120s.
 	warmLanes = 8
 	// abortDrain is how long an aborted stream waits for the server's END before giving the lane up.
 	abortDrain = 3 * time.Second
@@ -32,7 +31,7 @@ const (
 	// the dominant source of outer handshakes; one pre-warmed lane keeps the burst-latency win while the
 	// larger warm pool covers the rest.
 	defaultMinIdle = 1
-	maxIdleLanes    = 32
+	maxIdleLanes   = 32
 	// preauthLaneTTL is how long a lane that has not been used yet (and so has not sent its header) waits
 	// in the pool: under the server's 60 s handshake timeout, jittered down to 80% per lane.
 	preauthLaneTTL = 55 * time.Second
@@ -57,9 +56,10 @@ type ClientConfig struct {
 	// are available when the result is a *crypto/tls.Conn (or a uTLS connection) sitting directly on
 	// the TCP connection. See TLSDialer.
 	Dial func(ctx context.Context) (net.Conn, error)
-	// LaneIdle is how long an idle lane beyond the newest four is kept (default 30s).
+	// LaneIdle is how long an idle lane beyond the newest eight is kept (default 30s). The newest eight are
+	// kept for at least 120s. Each lane shortens its time by a random 0-20%.
 	LaneIdle time.Duration
-	// MinIdle is how many idle lanes are kept warm while streams are being opened in a row (default 2).
+	// MinIdle is how many idle lanes are kept warm while streams are being opened in a row (default 1).
 	MinIdle int
 	// DisableRaw turns raw segments off: the client declares raw=0 and never sends any.
 	DisableRaw bool

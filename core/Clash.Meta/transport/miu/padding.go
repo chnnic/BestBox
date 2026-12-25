@@ -10,15 +10,16 @@ import (
 
 // The padding scheme uses the AnyTLS text format: newline separated key=value pairs.
 //
-//	stop=N                         the first N packets are shaped, later ones are not
+//	stop=N                         packets numbered below N are shaped, later ones are not
 //	<idx>=<a>-<b>[,c,<a>-<b>...]   packet idx is cut into TLS records with a random length in each range;
 //	                               "c" means: stop here if the payload has run out
 //
-// The client starts from the built-in scheme; the server pushes its own when the md5 differs.
+// Both sides start from the scheme derived from the PSK (derivePaddingScheme); the server pushes its own
+// when the md5 differs.
 
 const checkMark = -1
 
-// DefaultPaddingScheme is the scheme both sides start from.
+// DefaultPaddingScheme is a fixed scheme, for a client that does not derive one from the PSK.
 const DefaultPaddingScheme = `stop=8
 0=30-30
 1=100-400

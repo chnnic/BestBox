@@ -92,7 +92,7 @@ func (t *trafficCounter) snapshot() Traffic {
 // ServerConfig configures a Server. Only Users is required.
 type ServerConfig struct {
 	Users []User
-	// PaddingScheme overrides the built-in scheme; clients with a different one are sent this one.
+	// PaddingScheme replaces the PSK-derived schemes; clients with a different one are sent this one.
 	PaddingScheme string
 	// IdleTimeout is how long a lane without a stream is kept (default 180s). Clients are told.
 	IdleTimeout time.Duration
