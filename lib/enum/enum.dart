@@ -105,7 +105,11 @@ enum NavigationItemMode { mobile, desktop, more }
 
 enum Network { tcp, udp }
 
-enum ProxiesSortType { none, delay, name }
+enum ProxiesSortType { none, delay, stability, name }
+
+enum DelayChartMode { bars, scatter }
+
+enum SmartSensitivity { lazy, balanced, active }
 
 enum TunStack { gvisor, system, mixed, mips }
 
@@ -143,6 +147,7 @@ enum AppMessageType {
   iperf,
   localPing,
   traceroute,
+  tunForwarding,
 }
 
 enum InvokeMessageType { protect, process }
@@ -154,10 +159,6 @@ enum BackupScope { all, onlyProfiles }
 enum ChipType { action, delete }
 
 enum CommonCardType { plain, filled }
-//
-// extension CommonCardTypeExt on CommonCardType {
-//   CommonCardType get variant => CommonCardType.plain;
-// }
 
 enum ProxiesType { tab, list }
 
@@ -324,6 +325,11 @@ enum ActionMethod {
   testNode,
   getOverlayStatus,
   pruneOverlay,
+  getDelayHistory,
+  getDelayRanking,
+  getDelayHistoryUsage,
+  clearDelayHistory,
+  clearDelayScope,
 
   ///Android,
   setState,
@@ -489,7 +495,11 @@ enum DashboardWidget {
       DashboardTileSize.tall,
       DashboardTileSize.large,
     ],
-    trafficUsage => const [DashboardTileSize.tall, DashboardTileSize.wide],
+    trafficUsage => const [
+      DashboardTileSize.tall,
+      DashboardTileSize.wide,
+      DashboardTileSize.large,
+    ],
     profileInfo => const [
       DashboardTileSize.wide,
       DashboardTileSize.large,
@@ -499,6 +509,7 @@ enum DashboardWidget {
     intranetIp ||
     memoryInfo ||
     connectionsCount ||
+    providersInfo ||
     toolboxShortcut ||
     startButton => const [
       DashboardTileSize.small,
@@ -714,10 +725,11 @@ enum DashboardPanel {
   final String label;
 }
 
-enum ProfileUsageStyle { bar, ring, concentric }
+enum ProfileUsageStyle { single, bar, ring, concentric }
 
 extension ProfileUsageStyleExt on ProfileUsageStyle {
   String get localizedName => switch (this) {
+    ProfileUsageStyle.single => appLocalizations.usageStyleSingle,
     ProfileUsageStyle.bar => appLocalizations.usageStyleBar,
     ProfileUsageStyle.ring => appLocalizations.usageStyleRing,
     ProfileUsageStyle.concentric => appLocalizations.usageStyleConcentric,
